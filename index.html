@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bat labeller</title>
+<style>
+:root{--bg:#101214;--panel:#1a1d21;--line:#2c3138;--ink:#e9ecef;--dim:#9aa3ad;--acc:#ff4d6d;--ok:#5bd68a;
+  --wrapped:#38c7f0;--loosened:#ffc94d;--open:#ff4dc4;--none:#9aa3ad}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,Segoe UI,sans-serif;display:flex;flex-direction:column}
+button,input{font:inherit;color:inherit}
+button{background:#2a2f36;border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer;min-height:40px;touch-action:manipulation}
+button:hover{background:#343a42}button:disabled{opacity:.4;cursor:default}
+button.primary{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button.on{outline:2px solid #fff;outline-offset:-2px}
+input{background:#0c0e10;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:16px}
+header{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:17px;margin:0}
+.grow{flex:1}.dim{color:var(--dim)}.stat b{color:var(--ink)}
+main{flex:1;display:grid;grid-template-columns:230px minmax(0,1fr);min-height:0}
+aside{border-right:1px solid var(--line);overflow:auto;padding:8px}
+aside h2{font-size:13px;color:var(--dim);margin:12px 4px 4px;font-weight:600}
+.f{display:flex;justify-content:space-between;padding:6px 8px;border-radius:6px;cursor:pointer;font-variant-numeric:tabular-nums}
+.f:hover{background:#22262b}.f.cur{background:#3a2028}.f .t{color:var(--ok)}.f .x{color:var(--dim)}.f .w{color:var(--loosened)}
+#right{display:flex;flex-direction:column;min-height:0}
+#bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+.grp{display:flex;gap:4px;align-items:center}
+.st{border-width:2px}.st i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+#stage{flex:1;overflow:auto;background:#000;-webkit-overflow-scrolling:touch}
+#wrap{position:relative;display:inline-block;cursor:crosshair}
+#wrap img{display:block;user-select:none;-webkit-user-select:none;-webkit-user-drag:none;max-width:none}
+#wrap canvas{position:absolute;inset:0;width:100%;height:100%}
+#counts{font-size:13px;font-variant-numeric:tabular-nums}
+#msg{padding:24px;color:var(--dim);max-width:660px}
+#settings{position:fixed;inset:0;background:rgba(0,0,0,.7);display:none;align-items:center;justify-content:center;z-index:9;padding:12px}
+#settings .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;width:min(520px,100%)}
+#settings label{display:block;margin:12px 0 4px;color:var(--dim);font-size:13px}
+#settings input{width:100%}
+.help{font-size:13px;color:var(--dim)}
+kbd{background:#2a2f36;border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:12px}
+#listBtn{display:none}
+@media(max-width:800px),(pointer:coarse){
+  main{grid-template-columns:1fr}
+  aside{display:none;position:fixed;inset:52px 0 auto 0;max-height:60vh;background:var(--panel);z-index:5;border-bottom:1px solid var(--line)}
+  aside.show{display:block}
+  #listBtn{display:inline-block}
+  #bar{order:2;border-top:1px solid var(--line);border-bottom:0}
+  .desk{display:none}
+  button{min-height:44px}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Bat labeller</h1>
+  <span class="stat dim">Frames <b id="nDone">0</b>/<span id="nAll">0</span></span>
+  <span class="stat dim desk">Bats <b id="nBats">–</b></span>
+  <span class="grow"></span>
+  <button id="listBtn">Frames</button>
+  <button id="btnRandom">Next frame</button>
+  <button id="btnSettings" aria-label="Settings">⚙</button>
+</header>
+<main>
+  <aside id="list"><p class="dim">Loading…</p></aside>
+  <div id="right">
+    <div id="stage">
+      <div id="msg">
+        <p><b>How to label:</b> pick a wrap state, then tap the centre of <b>every</b> bat in the frame. Tap a dot again to remove it. Every bat matters: an unmarked bat teaches the model "not a bat".</p>
+        <p><b>Wrap state</b>, judged by the outline:</p>
+        <p><span style="color:var(--wrapped)">●</span> <b>Wrapped</b>: smooth, closed teardrop, wings fully round the body.<br>
+           <span style="color:var(--loosened)">●</span> <b>Loosened</b>: wing edges apart, belly showing, still hanging still.<br>
+           <span style="color:var(--open)">●</span> <b>Open / active</b>: wings open, moving, grooming or in flight.</p>
+        <p>Turn on <b>Unsure</b> for bats that are half hidden or blurred (shown as rings). On a phone, use the <b>View</b> buttons to show one camera at a time, and turn the phone sideways.</p>
+        <p class="desk">Keys: <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> wrap state · <kbd>U</kbd> unsure · <kbd>V</kbd> switch view · <kbd>S</kbd> save &amp; next · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>R</kbd> next frame</p>
+        <p>Aim for about 50 frames over different times of day and night, including some where bats are clearly stirring.</p>
+      </div>
+      <div id="wrap" hidden><img id="img" alt="Bat cam snapshot"><canvas id="cv"></canvas></div>
+    </div>
+    <div id="bar" hidden>
+      <div class="grp">
+        <button class="st" data-s="wrapped"><i style="background:var(--wrapped)"></i>Wrapped</button>
+        <button class="st" data-s="loosened"><i style="background:var(--loosened)"></i>Loosened</button>
+        <button class="st" data-s="open"><i style="background:var(--open)"></i>Open</button>
+        <button id="btnUnsure">Unsure</button>
+      </div>
+      <div class="grp">
+        <button class="vw" data-v="both">Both</button>
+        <button class="vw" data-v="left">Left cam</button>
+        <button class="vw" data-v="right">Right cam</button>
+        <button id="zOut" aria-label="Zoom out">−</button><button id="zIn" aria-label="Zoom in">+</button>
+      </div>
+      <span id="counts" class="dim"></span>
+      <span class="grow"></span>
+      <div class="grp">
+        <button id="btnUndo">Undo</button>
+        <button id="btnBad" title="Stream down, frozen or unreadable">Unusable</button>
+        <button id="btnSave" class="primary">Save &amp; next</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<div id="settings"><div class="card">
+  <h2 style="margin:0 0 4px;font-size:18px">Connect to your repository</h2>
+  <p class="help">Stored only in this browser on this device.</p>
+  <label for="sRepo">Repository (username/name)</label>
+  <input id="sRepo" placeholder="yourname/bat-cam" autocomplete="off" autocapitalize="off">
+  <label for="sBranch">Branch</label>
+  <input id="sBranch" value="main" autocomplete="off" autocapitalize="off">
+  <label for="sToken">GitHub access token</label>
+  <input id="sToken" type="password" autocomplete="off" placeholder="github_pat_…">
+  <p class="help">Fine-grained token with access to <b>only</b> this repository and <b>Contents: Read and write</b>.</p>
+  <p id="sErr" style="color:var(--acc)"></p>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
+    <button id="sCancel">Cancel</button><button id="sOk" class="primary">Save &amp; connect</button>
+  </div>
+</div></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const store = {
+  get(k){ try{ return localStorage.getItem('batlab.'+k) }catch(e){ return null } },
+  set(k,v){ try{ localStorage.setItem('batlab.'+k,v) }catch(e){} }
+};
+const STATES = ['wrapped','loosened','open'];
+const COL = {wrapped:'#38c7f0', loosened:'#ffc94d', open:'#ff4dc4', none:'#9aa3ad'};
+const touch = matchMedia('(pointer:coarse)').matches;
+const DOT = touch ? 7 : 6, HIT = touch ? 18 : 12;   // screen pixels
+
+let cfg = { repo: store.get('repo')||'', branch: store.get('branch')||'main', token: store.get('token')||'' };
+let frames = [], cur = null, pts = [], history = [];
+let natW = 0, natH = 0, divX = 0;
+let state = store.get('state') || 'wrapped', unsure = false;
+let view = store.get('view') || (innerWidth < 800 || touch ? 'right' : 'both'), zoom = 1;
+
+const api = async (path, opts={}) => {
+  const r = await fetch('https://api.github.com/repos/'+cfg.repo+path, {
+    ...opts,
+    headers: { 'Authorization':'Bearer '+cfg.token, 'X-GitHub-Api-Version':'2022-11-28',
+               'Accept': opts.accept || 'application/vnd.github+json', ...(opts.headers||{}) }
+  });
+  if(!r.ok){ const t = await r.text(); const e = new Error(r.status+' '+t.slice(0,200)); e.status=r.status; throw e }
+  return r;
+};
+const ref = () => '?ref='+encodeURIComponent(cfg.branch);
+
+function showSettings(err){
+  $('sRepo').value = cfg.repo; $('sBranch').value = cfg.branch; $('sToken').value = cfg.token;
+  $('sErr').textContent = err||''; $('settings').style.display='flex';
+}
+$('btnSettings').onclick = () => showSettings();
+$('sCancel').onclick = () => $('settings').style.display='none';
+$('sOk').onclick = () => {
+  cfg = { repo: $('sRepo').value.trim().replace(/^https?:\/\/github\.com\//,'').replace(/\/$/,''),
+          branch: $('sBranch').value.trim()||'main', token: $('sToken').value.trim() };
+  store.set('repo',cfg.repo); store.set('branch',cfg.branch); store.set('token',cfg.token);
+  $('settings').style.display='none'; loadList();
+};
+$('listBtn').onclick = () => $('list').classList.toggle('show');
+
+const labelPathFor = p => 'labels/' + p.replace(/^snapshots\//,'').replace(/\.jpe?g$/i,'.json');
+
+async function loadList(){
+  if(!cfg.repo || !cfg.token){ showSettings(); return }
+  $('list').innerHTML = '<p class="dim">Loading…</p>';
+  try{
+    const tree = await (await api('/git/trees/'+encodeURIComponent(cfg.branch)+'?recursive=1')).json();
+    const paths = new Set(tree.tree.map(t=>t.path));
+    frames = tree.tree.filter(t => /^snapshots\/.+\.jpe?g$/i.test(t.path)).map(t => {
+      const name = t.path.split('/').pop();
+      const m = name.match(/(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})/);
+      const lp = labelPathFor(t.path);
+      return { path:t.path, name, date: m?m[1]:'?', time: m?m[2]+':'+m[3]:name, labelPath:lp, labelled: paths.has(lp), nBats:null, old:false };
+    }).sort((a,b)=> a.path<b.path?1:-1);
+    renderList();
+    loadLabelInfo();
+  }catch(e){ showSettings('Could not load the repository: '+e.message) }
+}
+
+async function loadLabelInfo(){
+  // read existing label files (a few at a time) to show counts and flag frames labelled before wrap states existed
+  const todo = frames.filter(f=>f.labelled);
+  const worker = async () => {
+    while(todo.length){
+      const f = todo.shift();
+      try{
+        const j = await (await api('/contents/'+encodeURI(f.labelPath)+ref(), {accept:'application/vnd.github.raw'})).json();
+        f.nBats = j.unusable ? 0 : (j.points||[]).filter(p=>!p.unsure).length;
+        f.old = !j.unusable && (j.points||[]).some(p=>!STATES.includes(p.state));
+      }catch(e){}
+    }
+  };
+  await Promise.all([1,2,3,4,5,6].map(worker));
+  renderList();
+}
+
+function renderList(){
+  const list = $('list'); list.textContent='';
+  let lastDate = null;
+  for(const f of frames){
+    if(f.date!==lastDate){ const h=document.createElement('h2'); h.textContent=f.date; list.appendChild(h); lastDate=f.date }
+    const d = document.createElement('div'); d.className='f'+(cur&&cur.path===f.path?' cur':'');
+    const a = document.createElement('span'); a.textContent=f.time;
+    const b = document.createElement('span');
+    if(f.old){ b.className='w'; b.textContent='needs states' }
+    else { b.className = f.labelled?'t':'x'; b.textContent = f.labelled ? (f.nBats!=null? '✓ '+f.nBats : '✓') : '–' }
+    d.append(a,b); d.onclick=()=>{ $('list').classList.remove('show'); openFrame(f) }; list.appendChild(d);
+  }
+  if(!frames.length) list.innerHTML='<p class="dim">No snapshots found yet.</p>';
+  $('nAll').textContent = frames.length;
+  $('nDone').textContent = frames.filter(f=>f.labelled).length;
+  const n = frames.reduce((s,f)=>s+(f.nBats||0),0); $('nBats').textContent = n || '–';
+}
+
+async function openFrame(f){
+  cur = f; pts=[]; history=[]; renderList();
+  $('msg').hidden = true; $('bar').hidden=false; $('wrap').hidden=false;
+  setStatus('Loading '+f.date+' '+f.time+'…');
+  try{
+    const blob = await (await api('/contents/'+encodeURI(f.path)+ref(), {accept:'application/vnd.github.raw'})).blob();
+    const img = $('img');
+    if(img.src) URL.revokeObjectURL(img.src);
+    await new Promise((ok,bad)=>{ img.onload=ok; img.onerror=bad; img.src=URL.createObjectURL(blob) });
+    natW = img.naturalWidth; natH = img.naturalHeight; divX = findDivider(img);
+    if(f.labelled){
+      try{
+        const j = await (await api('/contents/'+encodeURI(f.labelPath)+ref(), {accept:'application/vnd.github.raw'})).json();
+        pts = (j.points||[]).map(p=>({x:+p.x, y:+p.y, unsure:!!p.unsure, state: STATES.includes(p.state)? p.state : null}));
+        f.old = pts.some(p=>!p.state);
+      }catch(e){}
+    }
+    layout(true); draw();
+  }catch(e){ setStatus('Could not load image: '+e.message) }
+}
+function setStatus(t){ $('counts').textContent = t }
+
+function findDivider(img){
+  // the two camera views are separated by a bright vertical line; find it near the middle
+  try{
+    const c=document.createElement('canvas'); c.width=natW; c.height=natH;
+    const g=c.getContext('2d'); g.drawImage(img,0,0);
+    const d=g.getImageData(0,0,natW,natH).data; let best=-1, bx=natW/2;
+    for(let x=Math.floor(natW*.3); x<natW*.7; x++){
+      let s=0; for(let y=0;y<natH;y+=4){ const i=(y*natW+x)*4; s+=d[i]+d[i+1]+d[i+2] }
+      if(s>best){ best=s; bx=x }
+    }
+    return bx;
+  }catch(e){ return natW/2 }
+}
+
+function layout(scrollToView){
+  if(!natW) return;
+  const st = $('stage'), sw = Math.max(200, st.clientWidth - 2);
+  const panelW = view==='left' ? divX : view==='right' ? natW-divX : natW;
+  const scale = sw / panelW * zoom;
+  const w = natW*scale, h = natH*scale;
+  $('img').style.width = w+'px';
+  const cv = $('cv'); cv.width = w*devicePixelRatio; cv.height = h*devicePixelRatio;
+  if(scrollToView){ st.scrollLeft = view==='right' ? divX*scale : 0; st.scrollTop = 0 }
+  for(const b of document.querySelectorAll('.vw')) b.classList.toggle('on', b.dataset.v===view);
+  draw();
+}
+for(const b of document.querySelectorAll('.vw')) b.onclick = () => setView(b.dataset.v);
+function setView(v){ view=v; zoom=1; store.set('view',v); layout(true) }
+$('zIn').onclick = () => { zoom=Math.min(4,zoom*1.4); layout(false) };
+$('zOut').onclick = () => { zoom=Math.max(1,zoom/1.4); layout(false) };
+window.addEventListener('resize', () => layout(false));
+
+function setState(s){ state=s; store.set('state',s); for(const b of document.querySelectorAll('.st')) b.classList.toggle('on', b.dataset.s===s) }
+for(const b of document.querySelectorAll('.st')) b.onclick = () => setState(b.dataset.s);
+function setUnsure(u){ unsure=u; $('btnUnsure').classList.toggle('on',u) }
+$('btnUnsure').onclick = () => setUnsure(!unsure);
+setState(state);
+
+function draw(){
+  const cv=$('cv'), c=cv.getContext('2d'); const s = cv.width/natW || 1, r = DOT*devicePixelRatio;
+  c.clearRect(0,0,cv.width,cv.height);
+  for(const p of pts){
+    const col = COL[p.state||'none'];
+    c.beginPath(); c.arc(p.x*s,p.y*s,r,0,Math.PI*2);
+    if(p.unsure){ c.lineWidth=3*devicePixelRatio; c.strokeStyle=col; c.stroke() }
+    else { c.fillStyle=col; c.fill(); c.lineWidth=1.5*devicePixelRatio; c.strokeStyle='#000'; c.stroke() }
+  }
+  const cnt = (side) => {
+    const q = pts.filter(p => !p.unsure && (side==='L' ? p.x<divX : p.x>=divX));
+    return q.length + ' (' + STATES.map(st=>q.filter(p=>p.state===st).length).join('/') + ')';
+  };
+  const u = pts.filter(p=>p.unsure).length, missing = pts.filter(p=>!p.state).length;
+  setStatus('Left '+cnt('L')+' · Right '+cnt('R')+(u?' · unsure '+u:'')+(missing?' · '+missing+' need a state':''));
+}
+
+$('wrap').addEventListener('click', e => {
+  if(!natW) return;
+  const rect = $('img').getBoundingClientRect();
+  const x = (e.clientX-rect.left)/rect.width*natW, y=(e.clientY-rect.top)/rect.height*natH;
+  const rad = HIT/rect.width*natW;
+  history.push(pts.map(p=>({...p})));
+  const hit = pts.findIndex(p => Math.hypot(p.x-x,p.y-y) < rad);
+  if(hit>=0){
+    const p = pts[hit];
+    // tapping an old dot that has no state gives it the current state; otherwise tap removes
+    if(!p.state){ p.state = state; p.unsure = p.unsure || unsure || e.shiftKey }
+    else pts.splice(hit,1);
+  } else pts.push({x:Math.round(x*10)/10, y:Math.round(y*10)/10, state, unsure: unsure || e.shiftKey});
+  draw();
+});
+const undo = ()=>{ if(history.length){ pts=history.pop(); draw() } };
+$('btnUndo').onclick = undo;
+
+const b64 = s => btoa(unescape(encodeURIComponent(s)));
+async function save(unusable){
+  if(!cur || !natW) return;
+  if(!unusable && pts.some(p=>!p.state)){ setStatus('Some dots (grey) have no wrap state yet: tap each one to give it the selected state.'); return }
+  const counted = pts.filter(p=>!p.unsure);
+  const by = side => { const q = counted.filter(p => side==='left' ? p.x<divX : p.x>=divX);
+    return Object.fromEntries([['total',q.length], ...STATES.map(s=>[s,q.filter(p=>p.state===s).length])]) };
+  const body = { schema: 2, image: cur.path, width: natW, height: natH, divider_x: divX, unusable: !!unusable,
+                 points: unusable? [] : pts,
+                 counts: unusable? null : { left: by('left'), right: by('right') },
+                 n_bats: unusable? null : counted.length, n_unsure: unusable? 0 : pts.filter(p=>p.unsure).length,
+                 saved_at: new Date().toString() };
+  $('btnSave').disabled = $('btnBad').disabled = true; setStatus('Saving…');
+  for(let attempt=0; attempt<3; attempt++){
+    try{
+      let sha;
+      try{ sha = (await (await api('/contents/'+encodeURI(cur.labelPath)+ref())).json()).sha }catch(e){ if(e.status!==404) throw e }
+      await api('/contents/'+encodeURI(cur.labelPath), { method:'PUT', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ message:'Label '+cur.name, content:b64(JSON.stringify(body,null,1)), branch:cfg.branch, ...(sha?{sha}:{}) }) });
+      cur.labelled = true; cur.old = false; cur.nBats = body.n_bats ?? 0;
+      $('btnSave').disabled = $('btnBad').disabled = false;
+      nextFrame(); return;
+    }catch(e){
+      if(attempt===2 || ![409,422,500,502].includes(e.status)){ setStatus('Save failed: '+e.message); $('btnSave').disabled=$('btnBad').disabled=false; return }
+      await new Promise(r=>setTimeout(r,1500));
+    }
+  }
+}
+$('btnSave').onclick = ()=>save(false);
+$('btnBad').onclick = ()=>save(true);
+
+function nextFrame(){
+  const todo = frames.filter(f=>!f.labelled);
+  if(!todo.length){ renderList(); setStatus('All frames labelled'); return }
+  openFrame(todo[Math.floor(Math.random()*todo.length)]);
+}
+$('btnRandom').onclick = nextFrame;
+
+document.addEventListener('keydown', e => {
+  if(e.target.tagName==='INPUT') return;
+  const k = e.key.toLowerCase();
+  if((e.ctrlKey||e.metaKey) && k==='z'){ e.preventDefault(); undo() }
+  else if(k==='1'||k==='2'||k==='3') setState(STATES[+k-1]);
+  else if(k==='u') setUnsure(!unsure);
+  else if(k==='v') setView({both:'left',left:'right',right:'both'}[view]);
+  else if(k==='s'){ if(!$('bar').hidden) save(false) }
+  else if(k==='r') nextFrame();
+});
+
+loadList();
+}
+</script>
+</body>
+</html>
