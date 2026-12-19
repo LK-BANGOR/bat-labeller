@@ -41,6 +41,17 @@ aside h2{font-size:13px;color:var(--dim);margin:12px 4px 4px;font-weight:600}
 .help{font-size:13px;color:var(--dim)}
 kbd{background:#2a2f36;border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:12px}
 #listBtn{display:none}
+#review{position:fixed;inset:0;background:var(--bg);display:none;z-index:8;overflow:auto;padding:12px}
+.rcard{max-width:760px;margin:0 auto}
+.rhead{display:flex;gap:10px;align-items:center;margin-bottom:6px}
+.rule{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.rbody{display:flex;flex-wrap:wrap;gap:14px;margin-top:10px}
+#rMode{background:#0c0e10;border:1px solid var(--line);border-radius:8px;padding:6px;color:inherit;font:inherit}
+#rCv{background:#000;border-radius:8px;touch-action:none;cursor:crosshair;width:300px;height:375px}
+#rCtx{background:#000;border-radius:8px;width:300px;height:170px}
+.rside{flex:1;min-width:260px}
+.rbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.rbtns button{min-height:48px}
 @media(max-width:800px),(pointer:coarse){
   main{grid-template-columns:1fr}
   aside{display:none;position:fixed;inset:52px 0 auto 0;max-height:60vh;background:var(--panel);z-index:5;border-bottom:1px solid var(--line)}
@@ -60,6 +71,7 @@ kbd{background:#2a2f36;border:1px solid var(--line);border-radius:4px;padding:0 
   <span class="grow"></span>
   <button id="listBtn">Frames</button>
   <button id="btnRandom">Next frame</button>
+  <button id="btnReview" title="Check bats one at a time against the rule, and measure their shape">Review</button>
   <button id="btnSettings" aria-label="Settings">⚙</button>
 </header>
 <main>
@@ -70,8 +82,9 @@ kbd{background:#2a2f36;border:1px solid var(--line);border-radius:4px;padding:0 
         <p><b>How to label:</b> pick a wrap state, then tap the centre of <b>every</b> bat in the frame. Tap a dot again to remove it. Every bat matters: an unmarked bat teaches the model "not a bat".</p>
         <p><b>Wrap state</b>, judged by the outline:</p>
         <p><span style="color:var(--wrapped)">●</span> <b>Wrapped</b>: smooth, closed teardrop, wings fully round the body.<br>
-           <span style="color:var(--loosened)">●</span> <b>Loosened</b>: wing edges apart, belly showing, still hanging still.<br>
+           <span style="color:var(--loosened)">●</span> <b>Loosened</b>: the wing edges are <b>not touching</b>, with a <b>clear triangle of lighter fur</b> where the wings part, over the nose and down the belly, and the outline is <b>clearly rounder</b> than a closed teardrop. <b>If in doubt, call it wrapped.</b><br>
            <span style="color:var(--open)">●</span> <b>Open / active</b>: wings open, moving, grooming or in flight.</p>
+        <p>Dots on the ceiling camera are deliberately small: place each one on the <b>middle of the bat's body</b>, and zoom in (+) on busy frames. Unsaved dots are kept on this device, so if you get interrupted, just open the same frame again.</p>
         <p>Turn on <b>Unsure</b> for bats that are half hidden or blurred (shown as rings). On a phone, use the <b>View</b> buttons to show one camera at a time, and turn the phone sideways.</p>
         <p class="desk">Keys: <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> wrap state · <kbd>U</kbd> unsure · <kbd>V</kbd> switch view · <kbd>S</kbd> save &amp; next · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>R</kbd> next frame</p>
         <p>Aim for about 50 frames over different times of day and night, including some where bats are clearly stirring.</p>
@@ -102,6 +115,31 @@ kbd{background:#2a2f36;border:1px solid var(--line);border-radius:4px;padding:0 
   </div>
 </main>
 
+<div id="review"><div class="rcard">
+  <div class="rhead"><b>Review</b>
+    <select id="rMode" aria-label="Which bats to review">
+      <option value="loosened">all bats marked loosened</option>
+      <option value="wrapped">60 random wrapped bats (for comparing shapes)</option>
+      <option value="open">all bats marked open</option>
+    </select><span id="rProg" class="dim"></span><span class="grow"></span><button id="rClose">Done</button></div>
+  <p class="help rule"><b>Loosened</b>: the wing edges are <b>not touching</b>, with a <b>clear triangle of lighter fur</b> where the wings part, over the nose and down the belly, and the outline is <b>clearly rounder</b> than a closed teardrop. <b>If in doubt, call it wrapped.</b></p>
+  <div class="rbody">
+    <div><canvas id="rCv" width="300" height="375"></canvas><div id="rRatio" class="dim"></div></div>
+    <div class="rside">
+      <canvas id="rCtx" width="300" height="170"></canvas>
+      <p class="help">Optional: <b>drag a box</b> tightly around the bat (top of the head to the bottom of the body, widest point side to side) to measure its height ÷ width.</p>
+      <div class="rbtns">
+        <button class="st" data-r="loosened"><i style="background:var(--loosened)"></i>Loosened <kbd>L</kbd></button>
+        <button class="st" data-r="wrapped"><i style="background:var(--wrapped)"></i>Wrapped <kbd>W</kbd></button>
+        <button class="st" data-r="open"><i style="background:var(--open)"></i>Open <kbd>O</kbd></button>
+        <button data-r="remove">Not a bat <kbd>X</kbd></button>
+        <button data-r="back">Back <kbd>B</kbd></button>
+      </div>
+      <p id="rMsg" class="help"></p>
+    </div>
+  </div>
+</div></div>
+
 <div id="settings"><div class="card">
   <h2 style="margin:0 0 4px;font-size:18px">Connect to your repository</h2>
   <p class="help">Stored only in this browser on this device.</p>
@@ -128,16 +166,21 @@ const store = {
 const STATES = ['wrapped','loosened','open'];
 const COL = {wrapped:'#38c7f0', loosened:'#ffc94d', open:'#ff4dc4', none:'#9aa3ad'};
 const touch = matchMedia('(pointer:coarse)').matches;
-const DOT = touch ? 7 : 6, HIT = touch ? 18 : 12;   // screen pixels
+// Dot size and tap-to-remove radius are in IMAGE pixels, so they shrink with the bats:
+// ceiling bats are ~15x22 px in a snapshot, heated-wall bats ~30x40 px.
+const DOT_IMG = { L: 4, R: 2.5 }, HIT_IMG = { L: 7, R: 4.5 };
+const sideOf = x => x < divX ? 'L' : 'R';
 
 let cfg = { repo: store.get('repo')||'', branch: store.get('branch')||'main', token: store.get('token')||'' };
 let frames = [], cur = null, pts = [], history = [];
 let natW = 0, natH = 0, divX = 0;
 let state = store.get('state') || 'wrapped', unsure = false;
-let view = store.get('view') || (innerWidth < 800 || touch ? 'right' : 'both'), zoom = 1;
+let view = store.get('view') || (innerWidth < 800 || touch ? 'right' : 'both');
+let zoom = +(store.get('zoom.'+view) || 1);
 
 const api = async (path, opts={}) => {
   const r = await fetch('https://api.github.com/repos/'+cfg.repo+path, {
+    cache: 'no-store',      // GitHub lets browsers reuse answers for 60 s; always ask afresh
     ...opts,
     headers: { 'Authorization':'Bearer '+cfg.token, 'X-GitHub-Api-Version':'2022-11-28',
                'Accept': opts.accept || 'application/vnd.github+json', ...(opts.headers||{}) }
@@ -188,6 +231,7 @@ async function loadLabelInfo(){
       const f = todo.shift();
       try{
         const j = await (await api('/contents/'+encodeURI(f.labelPath)+ref(), {accept:'application/vnd.github.raw'})).json();
+        f.json = j;
         f.nBats = j.unusable ? 0 : (j.points||[]).filter(p=>!p.unsure).length;
         f.old = !j.unusable && (j.points||[]).some(p=>!STATES.includes(p.state));
       }catch(e){}
@@ -206,6 +250,7 @@ function renderList(){
     const a = document.createElement('span'); a.textContent=f.time;
     const b = document.createElement('span');
     if(f.old){ b.className='w'; b.textContent='needs states' }
+    else if(loadDraft(f)){ b.className='w'; b.textContent='unsaved' }
     else { b.className = f.labelled?'t':'x'; b.textContent = f.labelled ? (f.nBats!=null? '✓ '+f.nBats : '✓') : '–' }
     d.append(a,b); d.onclick=()=>{ $('list').classList.remove('show'); openFrame(f) }; list.appendChild(d);
   }
@@ -228,12 +273,14 @@ async function openFrame(f){
     if(f.labelled){
       try{
         const j = await (await api('/contents/'+encodeURI(f.labelPath)+ref(), {accept:'application/vnd.github.raw'})).json();
-        pts = (j.points||[]).map(p=>({x:+p.x, y:+p.y, unsure:!!p.unsure, state: STATES.includes(p.state)? p.state : null}));
+        pts = (j.points||[]).map(p=>({...p, x:+p.x, y:+p.y, unsure:!!p.unsure, state: STATES.includes(p.state)? p.state : null}));
         f.old = pts.some(p=>!p.state);
       }catch(e){}
     }
-    layout(true); draw();
-  }catch(e){ setStatus('Could not load image: '+e.message) }
+    const draft = loadDraft(f);
+    if(draft){ pts = draft; layout(true); draw(); setStatus('Restored your unsaved dots from last time · '+$('counts').textContent) }
+    else { layout(true); draw() }
+  }catch(e){ setStatus('Could not load image: '+e.message+' — tap the frame in the list to try again') }
 }
 function setStatus(t){ $('counts').textContent = t }
 
@@ -264,9 +311,10 @@ function layout(scrollToView){
   draw();
 }
 for(const b of document.querySelectorAll('.vw')) b.onclick = () => setView(b.dataset.v);
-function setView(v){ view=v; zoom=1; store.set('view',v); layout(true) }
-$('zIn').onclick = () => { zoom=Math.min(4,zoom*1.4); layout(false) };
-$('zOut').onclick = () => { zoom=Math.max(1,zoom/1.4); layout(false) };
+function setView(v){ view=v; zoom=+(store.get('zoom.'+v)||1); store.set('view',v); layout(true) }
+function setZoom(z){ zoom=Math.min(5,Math.max(1,z)); store.set('zoom.'+view, zoom); layout(false) }
+$('zIn').onclick = () => setZoom(zoom*1.4);
+$('zOut').onclick = () => setZoom(zoom/1.4);
 window.addEventListener('resize', () => layout(false));
 
 function setState(s){ state=s; store.set('state',s); for(const b of document.querySelectorAll('.st')) b.classList.toggle('on', b.dataset.s===s) }
@@ -276,13 +324,14 @@ $('btnUnsure').onclick = () => setUnsure(!unsure);
 setState(state);
 
 function draw(){
-  const cv=$('cv'), c=cv.getContext('2d'); const s = cv.width/natW || 1, r = DOT*devicePixelRatio;
+  const cv=$('cv'), c=cv.getContext('2d'); const s = cv.width/natW || 1;
   c.clearRect(0,0,cv.width,cv.height);
   for(const p of pts){
     const col = COL[p.state||'none'];
+    const r = Math.max(2*devicePixelRatio, DOT_IMG[sideOf(p.x)]*s);
     c.beginPath(); c.arc(p.x*s,p.y*s,r,0,Math.PI*2);
-    if(p.unsure){ c.lineWidth=3*devicePixelRatio; c.strokeStyle=col; c.stroke() }
-    else { c.fillStyle=col; c.fill(); c.lineWidth=1.5*devicePixelRatio; c.strokeStyle='#000'; c.stroke() }
+    if(p.unsure){ c.lineWidth=Math.max(1.5*devicePixelRatio, r*0.45); c.strokeStyle=col; c.stroke() }
+    else { c.fillStyle=col; c.fill(); c.lineWidth=Math.max(1, r*0.25); c.strokeStyle='#000'; c.stroke() }
   }
   const cnt = (side) => {
     const q = pts.filter(p => !p.unsure && (side==='L' ? p.x<divX : p.x>=divX));
@@ -296,20 +345,25 @@ $('wrap').addEventListener('click', e => {
   if(!natW) return;
   const rect = $('img').getBoundingClientRect();
   const x = (e.clientX-rect.left)/rect.width*natW, y=(e.clientY-rect.top)/rect.height*natH;
-  const rad = HIT/rect.width*natW;
+  const minImg = (touch ? 6 : 3) / rect.width * natW;          // never smaller than a few screen pixels
   history.push(pts.map(p=>({...p})));
-  const hit = pts.findIndex(p => Math.hypot(p.x-x,p.y-y) < rad);
+  let hit = -1, best = 1e9;
+  pts.forEach((p,i) => { const d = Math.hypot(p.x-x,p.y-y), r = Math.max(HIT_IMG[sideOf(p.x)], minImg);
+                         if(d < r && d < best){ best = d; hit = i } });
   if(hit>=0){
     const p = pts[hit];
     // tapping an old dot that has no state gives it the current state; otherwise tap removes
     if(!p.state){ p.state = state; p.unsure = p.unsure || unsure || e.shiftKey }
     else pts.splice(hit,1);
   } else pts.push({x:Math.round(x*10)/10, y:Math.round(y*10)/10, state, unsure: unsure || e.shiftKey});
-  draw();
+  draw(); saveDraft();
 });
-const undo = ()=>{ if(history.length){ pts=history.pop(); draw() } };
+const undo = ()=>{ if(history.length){ pts=history.pop(); draw(); saveDraft() } };
 $('btnUndo').onclick = undo;
 
+function saveDraft(){ if(cur) store.set('draft.'+cur.path, JSON.stringify(pts)) }
+function loadDraft(f){ try{ const d = JSON.parse(store.get('draft.'+f.path)||'null'); return Array.isArray(d) && d.length ? d : null }catch(e){ return null } }
+function clearDraft(f){ try{ localStorage.removeItem('batlab.draft.'+f.path) }catch(e){} }
 const b64 = s => btoa(unescape(encodeURIComponent(s)));
 async function save(unusable){
   if(!cur || !natW) return;
@@ -323,18 +377,18 @@ async function save(unusable){
                  n_bats: unusable? null : counted.length, n_unsure: unusable? 0 : pts.filter(p=>p.unsure).length,
                  saved_at: new Date().toString() };
   $('btnSave').disabled = $('btnBad').disabled = true; setStatus('Saving…');
-  for(let attempt=0; attempt<3; attempt++){
+  for(let attempt=0; attempt<4; attempt++){
     try{
       let sha;
       try{ sha = (await (await api('/contents/'+encodeURI(cur.labelPath)+ref())).json()).sha }catch(e){ if(e.status!==404) throw e }
       await api('/contents/'+encodeURI(cur.labelPath), { method:'PUT', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({ message:'Label '+cur.name, content:b64(JSON.stringify(body,null,1)), branch:cfg.branch, ...(sha?{sha}:{}) }) });
-      cur.labelled = true; cur.old = false; cur.nBats = body.n_bats ?? 0;
+      cur.labelled = true; cur.old = false; cur.nBats = body.n_bats ?? 0; cur.json = body; clearDraft(cur);
       $('btnSave').disabled = $('btnBad').disabled = false;
       nextFrame(); return;
     }catch(e){
-      if(attempt===2 || ![409,422,500,502].includes(e.status)){ setStatus('Save failed: '+e.message); $('btnSave').disabled=$('btnBad').disabled=false; return }
-      await new Promise(r=>setTimeout(r,1500));
+      if(attempt===3 || ![409,422,500,502].includes(e.status)){ setStatus('Save failed: '+e.message); $('btnSave').disabled=$('btnBad').disabled=false; return }
+      await new Promise(r=>setTimeout(r,2000*(attempt+1)));   // GitHub can take a moment to show a just-saved file
     }
   }
 }
@@ -349,7 +403,7 @@ function nextFrame(){
 $('btnRandom').onclick = nextFrame;
 
 document.addEventListener('keydown', e => {
-  if(e.target.tagName==='INPUT') return;
+  if(e.target.tagName==='INPUT' || $('review').style.display==='block') return;
   const k = e.key.toLowerCase();
   if((e.ctrlKey||e.metaKey) && k==='z'){ e.preventDefault(); undo() }
   else if(k==='1'||k==='2'||k==='3') setState(STATES[+k-1]);
@@ -358,6 +412,105 @@ document.addEventListener('keydown', e => {
   else if(k==='s'){ if(!$('bar').hidden) save(false) }
   else if(k==='r') nextFrame();
 });
+
+// ---------- Review mode: step through every bat marked "loosened" ----------
+const R = { queue: [], i: 0, imgs: new Map(), dirty: new Set(), box: null, drag: null, saving: Promise.resolve() };
+async function frameImage(f){
+  if(R.imgs.has(f.path)) return R.imgs.get(f.path);
+  const blob = await (await api('/contents/'+encodeURI(f.path)+ref(), {accept:'application/vnd.github.raw'})).blob();
+  const im = new Image(); im.src = URL.createObjectURL(blob); await im.decode();
+  R.imgs.set(f.path, im); if(R.imgs.size > 12){ const k = R.imgs.keys().next().value; URL.revokeObjectURL(R.imgs.get(k).src); R.imgs.delete(k) }
+  return im;
+}
+$('rMode').onchange = async () => { await flushAll(); startReview() };
+$('btnReview').onclick = () => { $('review').style.display='block'; startReview() };
+async function startReview(){
+  const ready = frames.filter(f=>f.json && !f.json.unusable);
+  if(frames.some(f=>f.labelled && !f.json)){ setStatus('Still reading your labels… try again in a moment.'); }
+  const mode = $('rMode').value;
+  R.queue = []; R.dirty.clear();
+  for(const f of ready) f.json.points.forEach((p,k) => { if(p.state===mode && !p.reviewed) R.queue.push({f, k}) });
+  if(mode==='wrapped'){ for(let i=R.queue.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [R.queue[i],R.queue[j]]=[R.queue[j],R.queue[i]] } R.queue = R.queue.slice(0,60) }
+  R.queue.sort((a,b)=> a.f.path<b.f.path ? -1 : 1);
+  R.i = 0; R.cur = null;
+  if(!R.queue.length){ $('rProg').textContent=' nothing left to review'; $('rMsg').textContent='Every bat marked loosened has been reviewed.'; return }
+  showItem();
+}
+function regionOf(p, div){ const L = p.x < div; const w = L ? 70 : 40, h = L ? 88 : 50; return { x: p.x - w/2, y: p.y - h/2, w, h } }
+async function showItem(){
+  if(R.i >= R.queue.length){ await flushAll(); $('rProg').textContent=' all done'; $('rMsg').textContent='Finished. Your changes are saved.'; return }
+  const {f, k} = R.queue[R.i], p = f.json.points[k];
+  $('rProg').textContent = ` ${R.i+1} of ${R.queue.length} · ${f.date} ${f.time} · ${p.x < f.json.divider_x ? 'heated wall' : 'ceiling'}`;
+  $('rMsg').textContent = 'Loading…';
+  let im; try{ im = await frameImage(f) }catch(e){ $('rMsg').textContent = 'Could not load image: '+e.message; return }
+  $('rMsg').textContent = '';
+  R.box = p.box ? {...p.box} : null; R.cur = {f, k, p, im, reg: regionOf(p, f.json.divider_x)};
+  drawReview();
+  // context view: wider area so you can compare with neighbours
+  const c = $('rCtx'), g = c.getContext('2d'), r = R.cur.reg, cw = r.w*4, ch = r.h*1.7;
+  c.width = 300*devicePixelRatio; c.height = 170*devicePixelRatio; g.imageSmoothingQuality='high';
+  g.drawImage(im, p.x-cw/2, p.y-ch/2, cw, ch, 0, 0, c.width, c.height);
+  g.strokeStyle = '#ffc94d'; g.lineWidth = 2*devicePixelRatio; g.beginPath();
+  g.arc(c.width/2, c.height/2, r.w/2*(c.width/cw), 0, Math.PI*2); g.stroke();
+}
+function drawReview(){
+  const {im, reg} = R.cur, c = $('rCv'), g = c.getContext('2d');
+  c.width = 300*devicePixelRatio; c.height = 375*devicePixelRatio; const sx = c.width/reg.w, sy = c.height/reg.h;
+  g.imageSmoothingQuality = 'high'; g.drawImage(im, reg.x, reg.y, reg.w, reg.h, 0, 0, c.width, c.height);
+  const b = R.drag || R.box;
+  if(b){ g.strokeStyle='#5bd68a'; g.lineWidth=2*devicePixelRatio; g.strokeRect((b.x-reg.x)*sx, (b.y-reg.y)*sy, b.w*sx, b.h*sy) }
+  $('rRatio').textContent = b && b.w > 0 ? `height ${b.h.toFixed(1)} px × width ${b.w.toFixed(1)} px · ratio ${(b.h/b.w).toFixed(2)}` : 'No outline measured';
+}
+function toImg(e){ const c=$('rCv'), r=c.getBoundingClientRect(), reg=R.cur.reg;
+  return { x: reg.x + (e.clientX-r.left)/r.width*reg.w, y: reg.y + (e.clientY-r.top)/r.height*reg.h } }
+$('rCv').addEventListener('pointerdown', e => { if(!R.cur) return; $('rCv').setPointerCapture(e.pointerId); R.start = toImg(e); R.drag = {x:R.start.x,y:R.start.y,w:0,h:0}; drawReview() });
+$('rCv').addEventListener('pointermove', e => { if(!R.drag) return; const q=toImg(e);
+  R.drag = { x: Math.min(q.x,R.start.x), y: Math.min(q.y,R.start.y), w: Math.abs(q.x-R.start.x), h: Math.abs(q.y-R.start.y) }; drawReview() });
+$('rCv').addEventListener('pointerup', () => { if(!R.drag) return; if(R.drag.w > 2 && R.drag.h > 2) R.box = R.drag; R.drag = null; drawReview() });
+
+function decide(what){
+  if(!R.cur) return;
+  if(what==='back'){ if(R.i>0){ R.i--; showItem() } return }
+  const {f, p} = R.cur;
+  if(what==='remove') p.removed = true; else { p.state = what; delete p.removed }
+  p.reviewed = true;
+  if(R.box) p.box = { x:+R.box.x.toFixed(1), y:+R.box.y.toFixed(1), w:+R.box.w.toFixed(1), h:+R.box.h.toFixed(1) };
+  R.dirty.add(f);
+  const next = R.queue[R.i+1];
+  if(!next || next.f !== f) saveFrame(f);   // finished this frame's bats: save it in the background
+  R.i++; showItem();
+}
+for(const b of document.querySelectorAll('.rbtns button')) b.onclick = () => decide(b.dataset.r);
+document.addEventListener('keydown', e => {
+  if($('review').style.display!=='block' || e.target.tagName==='INPUT') return;
+  const k = e.key.toLowerCase(), map = {l:'loosened', w:'wrapped', o:'open', x:'remove', b:'back'};
+  if(map[k]){ e.stopImmediatePropagation(); e.preventDefault(); decide(map[k]) }
+}, true);
+function saveFrame(f){
+  R.dirty.delete(f);
+  R.saving = R.saving.then(async () => {
+    const j = f.json;
+    j.points = j.points.filter(p => !p.removed);
+    const counted = j.points.filter(p=>!p.unsure), div = j.divider_x;
+    const by = side => { const q = counted.filter(p => side==='left' ? p.x<div : p.x>=div);
+      return Object.fromEntries([['total',q.length], ...STATES.map(s=>[s,q.filter(p=>p.state===s).length])]) };
+    j.counts = { left: by('left'), right: by('right') }; j.n_bats = counted.length; j.reviewed_at = new Date().toString();
+    for(let attempt=0; attempt<4; attempt++){
+      try{
+        const sha = (await (await api('/contents/'+encodeURI(f.labelPath)+ref())).json()).sha;
+        await api('/contents/'+encodeURI(f.labelPath), { method:'PUT', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({ message:'Review '+f.name, content:b64(JSON.stringify(j,null,1)), branch:cfg.branch, sha }) });
+        f.nBats = j.n_bats; return;
+      }catch(e){
+        if(attempt===3){ $('rMsg').textContent = 'Could not save '+f.date+' '+f.time+': '+e.message+' (your choices for it are kept until you close the page)'; R.dirty.add(f); return }
+        await new Promise(r=>setTimeout(r,2000*(attempt+1)));
+      }
+    }
+  });
+  return R.saving;
+}
+async function flushAll(){ for(const f of [...R.dirty]) saveFrame(f); await R.saving }
+$('rClose').onclick = async () => { $('rMsg').textContent = 'Saving…'; await flushAll(); $('review').style.display='none'; renderList() };
 
 loadList();
 }
